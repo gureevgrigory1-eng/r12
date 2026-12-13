@@ -1,0 +1,144 @@
+@startuml
+scale 3
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam ArrowFontSize 14
+skinparam nodesep 40
+skinparam ranksep 32
+
+rectangle "Браузер покупателя" as Web
+package "Магазин" as Shop {
+  rectangle "Сервер магазина" as Api
+  database "БД магазина" as DB
+}
+rectangle "Учебный банк" as Bank
+
+Web --> Api : HTTPS / JSON\nСостав и код
+Api ..> Web : HTTPS / JSON\nИтог или отказ
+Api --> DB : SQL\nЧтение каталога,\nзаказ и аудит
+DB ..> Api : Результат SQL\nЦены, категории,\nстатус и версия
+Api --> Bank : HTTPS\nНомер и сумма\nс доставкой
+@enduml
+
+@startuml
+scale 3
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam ArrowFontSize 14
+skinparam componentStyle rectangle
+skinparam nodesep 34
+skinparam ranksep 36
+rectangle "Сервер магазина" {
+  [API-контроллер] as Api
+  [Сервис корзины и заказов] as Orders
+  [Проверка прав] as Access
+  [Расчёт PAPER20] as Calc
+  [Репозиторий] as Repo
+  [Аудит] as Audit
+  [Клиент банка] as Pay
+}
+database "БД магазина" as DB
+rectangle "Учебный банк" as Bank
+Api -right-> Orders : Состав и код
+Orders --> Access : Действие,\nзаказ, права
+Orders --> Calc : Цены, категории,\nколичество
+Orders --> Repo : Заказ,\nверсия
+Orders --> Audit : Результат\nи причина
+Orders --> Pay : Номер заказа\nи итог
+Access --> Repo : Владелец\nи статус
+Repo --> DB : SQL\nЧтение и запись
+Audit --> DB : SQL\nСобытие
+Pay --> Bank : HTTPS\nЗаказ, сумма
+@enduml
+
+@startuml
+scale 3
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+actor Покупатель as U
+participant "Корзина" as UI
+U -> UI : Применить PAPER20 к бумаге за 460 ₽
+UI --> U : Скидка 92 ₽, итог 368 ₽
+U -> UI : Добавить текстовыделители за 390 ₽
+UI --> U : Скидка 170 ₽, итог 680 ₽
+note over U, UI : По условиям акции скидка должна остаться 92 ₽, итог — 758 ₽.
+@enduml
+
+@startuml
+scale 3
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+skinparam sequenceMessageAlign center
+hide footbox
+actor Покупатель as U
+participant Интерфейс as UI
+participant Сервер as S
+database "БД магазина" as DB
+participant "Учебный банк" as B
+
+U -> UI : Корзина и код
+UI -> S : Состав и код
+S -> DB : Запросить каталог
+DB --> S : Данные или ошибка
+S -> S : Проверить категорию
+alt Нет данных о товаре (К12)
+  S --> UI : 503. Нет расчёта
+  UI --> U : Повторите позже
+else Бумаги нет (К2)
+  S -> DB : Записать отказ
+  S --> UI : 422. Скидка 0 ₽
+  UI --> U : Отказ, итог 1 110 ₽
+else Бумага и текстовыделители. Скидка 92 ₽ (К3)
+  S -> DB : Записать расчёт
+  S --> UI : 200. Итог 758 ₽
+  UI --> U : 758 ₽ + 390 ₽
+  U -> UI : Подтвердить 1 148 ₽
+  UI -> S : Оформить заказ
+  S -> S : Проверить вход
+  S -> DB : Сверить каталог
+  DB --> S : Данные каталога
+  S -> S : Пересчитать итог
+  alt Итог изменился (К13)
+    S --> UI : 409. Новый расчёт
+    UI --> U : Подтвердите сумму
+  else Сумма совпала. Заказ на 1 148 ₽ (К6)
+    S -> DB : Сохранить заказ
+    DB --> S : Номер заказа
+    S -> B : Номер заказа и сумма 1 148 ₽
+    S --> UI : 201. Заказ создан
+    UI --> U : К оплате 1 148 ₽
+  end
+end
+@enduml
+
+@startuml
+scale 3
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 15
+hide footbox
+actor Покупатель as U
+participant "Две вкладки" as UI
+participant Сервер as S
+database "БД магазина" as DB
+
+U -> UI : Изменить один заказ\nв двух вкладках
+par Вкладка А
+  UI -> S : Изменение А, версия N
+else Вкладка Б
+  UI -> S : Изменение Б, версия N
+end
+S -> S : Проверить права, статус\nи сумму для каждого запроса
+S -> DB : Сохранить А, если заказ\nне оплачен и версия N
+DB --> S : Записана версия N + 1
+S --> UI : 200. Новый итог
+S -> DB : Сохранить Б при\nтех же условиях
+DB --> S : Версия N устарела,\nизменений нет
+S --> UI : 409. Обновить заказ
+UI --> U : Показать итог А и\nсообщить о конфликте
+@enduml
